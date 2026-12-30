@@ -2204,7 +2204,7 @@ window.NILAMORA_SB = {
     padding: 14px 18px;
     margin-bottom: 10px;
     display: grid;
-    grid-template-columns: 90px 1fr 110px 110px 1fr auto;
+    grid-template-columns: 90px 110px 1fr 1fr auto;
     align-items: center;
     gap: 14px;
     font-size: 12px;
@@ -2212,7 +2212,6 @@ window.NILAMORA_SB = {
   }
   .lps-entry-row:hover { box-shadow: 0 2px 12px rgba(139,69,19,0.10); }
   .lps-entry-date { font-weight: 700; color: var(--brown-900); font-family: 'Space Grotesk', sans-serif; }
-  .lps-entry-type { }
   .lps-entry-price { font-family: 'Space Grotesk', sans-serif; font-weight: 800; color: #8B4513; font-size: 13px; }
   .lps-entry-source { color: var(--text-light); font-weight: 500; }
   .lps-entry-note { color: var(--text-mid); font-style: italic; font-size: 11px; }
@@ -2232,8 +2231,6 @@ window.NILAMORA_SB = {
     flex-shrink: 0;
   }
   .lps-entry-del:hover { background: rgba(198,40,40,0.08); color: #C62828; border-color: rgba(198,40,40,0.5); }
-  .lps-type-fermentasi { background: rgba(56,142,60,0.10); color: #2D5A27; padding: 2px 9px; border-radius: 20px; font-size: 11px; font-weight: 700; display: inline-block; }
-  .lps-type-non { background: rgba(255,152,0,0.10); color: #E65100; padding: 2px 9px; border-radius: 20px; font-size: 11px; font-weight: 700; display: inline-block; }
 
   @media (max-width: 768px) {
     .lps-form-grid, .lps-form-grid.three { grid-template-columns: 1fr; }
@@ -5688,18 +5685,11 @@ img, video, canvas, svg { max-width: 100%; }
           <!-- Form -->
           <div style="background:rgba(139,69,19,0.03); border-radius:14px; padding:22px; border:1.5px solid rgba(139,69,19,0.09);">
 
-            <!-- Row 1: Tanggal · Jenis Nilam · Harga -->
-            <div class="lps-form-grid three">
+            <!-- Row 1: Tanggal · Harga -->
+            <div class="lps-form-grid">
               <div class="lps-field">
                 <label class="lps-label" for="lpsDate">Tanggal<span>*</span></label>
                 <input type="date" id="lpsDate" class="lps-input" />
-              </div>
-              <div class="lps-field">
-                <label class="lps-label" for="lpsType">Jenis Nilam<span>*</span></label>
-                <select id="lpsType" class="lps-select">
-                  <option value="">- Pilih Jenis -</option>
-                  <option value="PA &lt;30%">PA &lt;30%</option><option value="PA 30–35%">PA 30–35%</option><option value="PA &gt;35%">PA &gt;35%</option><option value="Belum diuji">Belum diuji</option>
-                </select>
               </div>
               <div class="lps-field">
                 <label class="lps-label" for="lpsPrice">Harga (Rp/kg)<span>*</span></label>
@@ -5851,12 +5841,10 @@ function lpsRender(entries) {
   clearBtn.style.display = '';
 
   entries.forEach(function(e) {
-    var typeClass = e.jenis_kakao === 'Teruji mutu' ? 'lps-type-fermentasi' : 'lps-type-non';
     var row = document.createElement('div');
     row.className = 'lps-entry-row';
     row.innerHTML =
       '<div class="lps-entry-date">' + lpsFormatDate(e.tanggal) + '</div>' +
-      '<div class="lps-entry-type"><span class="' + typeClass + '">' + e.jenis_kakao + '</span></div>' +
       '<div class="lps-entry-price">' + lpsFormatRupiah(e.harga) + '<span style="font-size:10px;font-weight:500;color:rgba(92,51,23,0.4)">/kg</span></div>' +
       '<div class="lps-entry-source"><i class="fas fa-database" style="font-size:10px;margin-right:4px;opacity:0.5;"></i>' + e.sumber_data + '</div>' +
       '<div class="lps-entry-note">' + (e.catatan || '<span style="opacity:0.35;">-</span>') + '</div>' +
@@ -5891,15 +5879,13 @@ async function lpsLoadEntries() {
 // ── Submit: INSERT ke Supabase ────────────────────────────
 async function lpsSubmit() {
   var date   = document.getElementById('lpsDate').value;
-  var type   = document.getElementById('lpsType').value;
   var price  = document.getElementById('lpsPrice').value;
   var source = document.getElementById('lpsSource').value;
   var note   = document.getElementById('lpsNote').value.trim();
 
-  if (!date || !type || !price || !source) {
+  if (!date || !price || !source) {
     var fields = [];
     if (!date)   fields.push('Tanggal');
-    if (!type)   fields.push('Jenis Nilam');
     if (!price)  fields.push('Harga');
     if (!source) fields.push('Sumber Data');
     alert('Harap lengkapi field wajib: ' + fields.join(', '));
@@ -5915,7 +5901,7 @@ async function lpsSubmit() {
       .from('local_price_submissions')
       .insert({
         tanggal:     date,
-        jenis_kakao: type,
+        jenis_kakao: 'Umum',
         harga:       parseInt(price),
         sumber_data: source,
         catatan:     note || null,
@@ -5925,7 +5911,6 @@ async function lpsSubmit() {
     if (res.error) throw res.error;
 
     // Reset form
-    document.getElementById('lpsType').value   = '';
     document.getElementById('lpsPrice').value  = '';
     document.getElementById('lpsSource').value = '';
     document.getElementById('lpsNote').value   = '';
@@ -5995,7 +5980,7 @@ function lpsUpdatePriceMonitoringCard(entries) {
     var latest = sorted[0];
     var avg = Math.round(entries.reduce(function(s, e) { return s + e.harga; }, 0) / entries.length);
     valEl.textContent  = 'Rp ' + latest.harga.toLocaleString('id-ID');
-    infoEl.textContent = latest.jenis_kakao + ' · ' + latest.sumber_data;
+    infoEl.textContent = latest.sumber_data;
     dateEl.textContent = lpsFormatDate(latest.tanggal)
       + (entries.length > 1 ? ' · Avg Rp ' + avg.toLocaleString('id-ID') : '');
   }
@@ -12557,7 +12542,7 @@ function initMonitoringCharts() {
         '<div style="padding:14px;background:rgba(61,122,50,0.07);border-radius:10px;border:1px solid rgba(61,122,50,0.2);">' +
           '<div style="font-size:12px;font-weight:700;color:#2C1A0E;margin-bottom:6px;"><i class="fas fa-circle-check" style="color:#3D7A32;margin-right:6px;"></i>Data LPS Aktif</div>' +
           '<div style="font-size:22px;font-weight:800;font-family:\'Space Grotesk\',sans-serif;color:#2C1A0E;">Rp ' + latest.harga.toLocaleString('id-ID') + '</div>' +
-          '<div style="font-size:12px;color:#7A7A7A;margin-top:4px;">' + latest.jenis_kakao + ' · ' + latest.tanggal + '</div>' +
+          '<div style="font-size:12px;color:#7A7A7A;margin-top:4px;">' + latest.tanggal + '</div>' +
           '<div style="margin-top:10px;font-size:12px;color:rgba(61,122,50,0.7);font-weight:600;">' + lpsCount + ' entri total · digunakan sebagai anchor</div>' +
         '</div>';
       document.getElementById('pfLpsLegend').style.display = 'flex';
@@ -13779,7 +13764,7 @@ function initMonitoringCharts() {
         ctx.hargaLokal = {
           jumlahEntri : entries.length,
           data: entries.slice().sort(function(a, b){ return new Date(b.tanggal) - new Date(a.tanggal); }).slice(0, 5).map(function(e){
-            return (e.tanggal || '-') + ' | ' + (e.jenis_kakao || '-') + ' | Rp' + (e.harga || '-') + '/kg | ' + (e.sumber_data || '-');
+            return (e.tanggal || '-') + ' | Rp' + (e.harga || '-') + '/kg | ' + (e.sumber_data || '-');
           })
         };
       }
