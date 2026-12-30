@@ -8435,7 +8435,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
         <div class="sbm-footer-note">
           <i class="fas fa-circle-info"></i>
-          <span>Daftar ini dihasilkan AI berdasarkan data produk Anda + pencarian web real-time (Tavily + Groq). "Sedang mencari" berarti halamannya tertulis mencari nilam; "Potensial" berarti perusahaan nilam yang belum tentu sedang membeli. Persentase dihitung dari status, jenis, harga, volume, dan jarak; data yang tidak tertulis diberi nilai tengah. Iklan bisa sudah lama, jadi cek tanggalnya. Buka setiap tautan sebelum melakukan kontak, terutama sumber media sosial, dan jangan membayar apa pun di muka. Beberapa link mungkin memerlukan akun untuk diakses penuh.</span>
+          <span>Daftar ini dihasilkan AI berdasarkan data produk Anda + pencarian web real-time (Tavily + Groq). Semua hasil pencarian yang menyebut nilam ditampilkan, diurutkan dari yang paling mungkin. Persentase rendah berarti kemungkinan kecil (misalnya penjual). Buka tautan dan cek tanggalnya sebelum menghubungi. (versi 7)</span>
         </div>
       </div>
 
@@ -13291,7 +13291,7 @@ function initMonitoringCharts() {
           '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">' +
             '<span class="sbm-buyer-type ' + tClass + '">' + sbmEsc(buyer.type) + '</span>' +
             '<span class="sbm-buyer-type ' + (buyer.status === 'cari' ? 'sbm-type-export' : 'sbm-type-other') + '">' +
-              (buyer.status === 'cari' ? 'Sedang mencari' : 'Potensial · tanyakan dulu') +
+              (buyer.status === 'cari' ? 'Sedang mencari' : buyer.status === 'potensial' ? 'Potensial · tanyakan dulu' : 'Penjual/rujukan · kemungkinan kecil') +
             '</span>' +
           '</div>' +
           scoreBar +
@@ -13335,7 +13335,9 @@ function initMonitoringCharts() {
   }
 
   /* ── Saring halaman: harus tertulis mencari/membutuhkan nilam DAN ada kontak ── */
-  var SBM_BUKAN = /(^|\.)(ajaib\.co\.id|detik\.com|kompas\.com|tribunnews\.com|kontan\.co\.id|bisnis\.com|antaranews\.com|wikipedia\.org|researchgate\.net|tokopedia\.com|shopee\.co\.id|lazada\.co\.id|bukalapak\.com|indonetwork\.co\.id|indotrading\.com|alibaba\.com|made-in-china\.com|olx\.co\.id|jualo\.com)$|\.(ac|go)\.id$/;
+  var SBM_BUKAN = /(^|\.)(ajaib\.co\.id|detik\.com|kompas\.com|tribunnews\.com|kontan\.co\.id|bisnis\.com|antaranews\.com|kumparan\.com|halodoc\.com|alodokter\.com|wikipedia\.org|researchgate\.net|doaj\.org)$|\.(ac|go)\.id$/;
+  /* Situs jualan: tetap ditampilkan, tetapi peringkatnya rendah */
+  var SBM_LAPAK = /(^|\.)(tokopedia\.com|shopee\.co\.id|lazada\.co\.id|bukalapak\.com|indonetwork\.co\.id|indotrading\.com|alibaba\.com|made-in-china\.com|olx\.co\.id|jualo\.com)$/;
   var SBM_ARTIKEL = /\/(berita|news|artikel|article|belajar|saham|journal|jurnal)\//i;
   /* Sebutan nilam dalam berbagai bahasa */
   var SBM_NILAM = /\bnilam(nya)?\b|patchoul[iy]|pogostemon|pachul[iíì]|广藿香|廣藿香|パチョリ|باتشولي|पचौली/i;
@@ -13368,24 +13370,21 @@ function initMonitoringCharts() {
 
   var SBM_PERUSAHAAN = /\b(PT|CV|UD|koperasi|eksportir|exporters?|importir|importers?|penyuling|penyulingan|distillers?|distillery|manufacturers?|perfumery|fragrances?|traders?)\b/i;
 
-  /* status 'cari' = tertulis sedang mencari; 'potensial' = perusahaan nilam yang punya kontak */
+  /* Tidak membuang yang kurang cocok: hanya menentukan urutan awal (cari, potensial, lemah) */
   function sbmSaring(r) {
     if (SBM_BUKAN.test(sbmHost(r.url)) || SBM_ARTIKEL.test(r.url)) return null;
     var judul = r.title || '';
     var teks  = judul + '\n' + (r.content || '') + '\n' + (r.raw_content || '');
-    // Judul "Jual ..." berarti halaman penjual
-    if (/^\s*(jual|dijual)\b/i.test(judul)) return null;
-    var sosmed = sbmIsSosmed(r.url);
     var sebut = SBM_NILAM.exec(teks);
     if (!sebut) return null;
-    // status di sini hanya urutan awal; keputusan akhir dari AI + pengecekan bukti
-    var posisi = sbmFrasaCari(teks);
-    var status = posisi < 0 ? 'potensial' : 'cari';
+    var penjual = SBM_LAPAK.test(sbmHost(r.url)) || /^\s*(jual|dijual)\b/i.test(judul);
+    var posisi  = sbmFrasaCari(teks);
+    var status  = penjual ? 'lemah'
+      : posisi >= 0 ? 'cari'
+      : (SBM_PERUSAHAAN.test(teks) && SBM_KONTAK.test(teks)) ? 'potensial' : 'lemah';
     if (posisi < 0) posisi = sebut.index;
-    // Di media sosial, kontaknya lewat pesan ke akun pengunggah
-    if (!sosmed && !SBM_KONTAK.test(teks)) return null;
-    return { url: r.url, title: judul, content: teks, status: status,
-             kutipan: teks.slice(Math.max(0, posisi - 150), posisi + 250).replace(/\s+/g, ' ') };
+    return { url: r.url, title: judul, content: teks, status: status, penjual: penjual,
+             kutipan: teks.slice(Math.max(0, posisi - 100), posisi + 220).replace(/\s+/g, ' ') };
   }
 
   /* ── Single Tavily request (no domain filter = wider results) ── */
@@ -13422,7 +13421,7 @@ function initMonitoringCharts() {
       .then(function(results) {
         if (results.every(function(r) { return !r; })) throw new Error('Pencarian web gagal. Coba lagi.');
         var seen   = {};
-        var cari = [], potensial = [], total = 0;
+        var kel = { cari: [], potensial: [], lemah: [] }, total = 0;
         // Ambil bergiliran agar semua jenis sumber kebagian tempat
         for (var i = 0; i < 10; i++) {
           results.forEach(function(list) {
@@ -13431,15 +13430,14 @@ function initMonitoringCharts() {
             seen[r.url] = true;
             total++;
             var lolos = sbmSaring(r);
-            if (lolos) (lolos.status === 'cari' ? cari : potensial).push(lolos);
+            if (lolos) kel[lolos.status].push(lolos);
           });
         }
-        var merged = cari.slice(0, 8).concat(potensial.slice(0, 10));
-        console.log('[SBM] hasil web: ' + total + ' | sedang mencari: ' + cari.length + ' | perusahaan potensial: ' + potensial.length);
+        var merged = kel.cari.concat(kel.potensial, kel.lemah).slice(0, 15);
+        console.log('[SBM v7] hasil web: ' + total + ' | mungkin mencari: ' + kel.cari.length +
+          ' | potensial: ' + kel.potensial.length + ' | lainnya: ' + kel.lemah.length + ' | ditampilkan: ' + merged.length);
         var summary = merged.map(function(r, i) {
-          return (i + 1) + '. [' + (r.status === 'cari' ? 'MUNGKIN MENCARI' : 'MENYEBUT NILAM') + '] ' + (r.title || '') +
-            '\n   URL: ' + r.url +
-            '\n   ' + r.kutipan;
+          return (i + 1) + '. ' + r.title + '\n   URL: ' + r.url + '\n   ' + r.kutipan;
         }).join('\n\n');
         window._sbmResults = merged;
         return summary;
@@ -13472,13 +13470,9 @@ function initMonitoringCharts() {
      Faktor yang tidak diketahui dari sumber diberi nilai tengah (50). */
   function sbmHitungSkor(b) {
     var n = function(v) { var x = parseFloat(v); return isNaN(x) ? 50 : Math.min(100, Math.max(0, x)); };
-    return Math.round(
-      (b.status === 'cari' ? 100 : 50) * 0.30 +
-      n(b.jenis)  * 0.25 +
-      n(b.harga)  * 0.20 +
-      n(b.volume) * 0.10 +
-      n(b.jarak)  * 0.15
-    );
+    var dasar = b.status === 'cari' ? 100 : b.status === 'potensial' ? 55 : 10;
+    var skor = dasar * 0.40 + n(b.jenis) * 0.20 + n(b.harga) * 0.15 + n(b.volume) * 0.10 + n(b.jarak) * 0.15;
+    return Math.round(b.status === 'lemah' ? skor * 0.6 : skor);
   }
 
   function sbmJenisSumber(url, type) {
@@ -13509,34 +13503,17 @@ function initMonitoringCharts() {
       '- Lokasi     : ' + (product.lokasi || 'Sulawesi Tenggara, Indonesia') + '\n' +
       '- Keterangan : ' + (product.deskripsi || 'tidak ada keterangan tambahan') + '\n\n' +
       'HASIL PENCARIAN WEB (Tavily real-time):\n' + searchContext + '\n\n' +
-      'INSTRUKSI: Identifikasi hingga 10 calon pembeli paling cocok. Jika tidak ada, kembalikan [].\n\n' +
+      'INSTRUKSI: Beri penilaian untuk SETIAP nomor hasil di atas. Jangan melewati satu pun.\n\n' +
       'FORMAT WAJIB - hanya JSON array ini:\n' +
-      '[\n' +
-      '  {\n' +
-      '    "name": "Nama Perusahaan",\n' +
-      '    "status": "mencari | potensial",\n' +
-      '    "type": "LinkedIn | B2B Marketplace | Export Company | Industri Parfum & Kosmetik | Koperasi | Importir | Media Sosial",\n' +
-      '    "jenis": 0,\n' +
-      '    "harga": null,\n' +
-      '    "volume": null,\n' +
-      '    "jarak": null,\n' +
-      '    "link": "https://url-dari-hasil-pencarian",\n' +
-      '    "bukti": "salin persis kalimat dari hasil pencarian yang menunjukkan pihak ini mencari/membeli nilam, atau kosong"\n' +
-      '  }\n' +
-      ']\n\n' +
-      'NILAI TIAP FAKTOR 0–100, atau null jika tidak tertulis di sumber (jangan menebak): ' +
-      'jenis = kesesuaian dengan jenis/mutu produk; harga = kesesuaian harga beli yang tertulis dengan harga produk; ' +
-      'volume = kesesuaian jumlah yang dibutuhkan dengan volume produk; ' +
-      'jarak = kedekatan kota pembeli dengan lokasi produk (sekota 100, seprovinsi 85, sepulau 65, pulau lain 45, luar negeri 25). ' +
-      'Pembeli dari daerah mana pun boleh; jarak bukan alasan untuk membuang. ' +
-      'STATUS: nilai dari MAKSUD kalimat, dalam bahasa apa pun dan dengan ungkapan apa pun (termasuk bahasa gaul dan singkatan seperti WTB). ' +
-      '"mencari" = penulisnya sendiri ingin mendapatkan atau membeli nilam; wajib sertakan bukti yang disalin persis dalam bahasa aslinya. ' +
-      'Penjual yang bertanya "Anda mencari nilam?" BUKAN mencari. ' +
-      '"potensial" = perusahaan yang membeli, mengolah, atau mengekspor nilam (eksportir, penyuling, pedagang besar, industri parfum/kosmetik) tetapi tidak tertulis sedang mencari. ' +
-      'Tanda dalam kurung siku pada hasil hanya petunjuk awal, periksa sendiri. ' +
-      'BUKAN: penjual eceran atau kemasan kecil, penjual bibit/pupuk/alat, artikel, jurnal, dan laporan pasar. ' +
-      'ATURAN: Hanya nama yang TERTULIS di hasil pencarian di atas. Jangan menambah dari pengetahuan sendiri. Jangan sertakan nomor telepon atau alamat rumah. ' +
-      'Link WAJIB disalin persis dari URL hasil yang memuat nama tersebut. ' +
+      '[{"no":1,"name":"nama pihak yang tertulis","status":"mencari | potensial | lemah",' +
+      '"type":"LinkedIn | B2B Marketplace | Export Company | Industri Parfum & Kosmetik | Koperasi | Importir | Media Sosial",' +
+      '"jenis":50,"harga":null,"volume":null,"jarak":null,"bukti":""}]\n\n' +
+      'NILAI 0–100, atau null jika tidak tertulis: jenis = kesesuaian jenis/mutu; harga = kesesuaian harga; ' +
+      'volume = kesesuaian jumlah (tidak harus sama persis; selisih kecil tetap bernilai tinggi); ' +
+      'jarak = kedekatan dengan lokasi produk (sekota 100, seprovinsi 85, sepulau 65, pulau lain 45, luar negeri 25). ' +
+      'STATUS dinilai dari MAKSUD kalimat dalam bahasa apa pun: "mencari" = penulisnya ingin mendapatkan/membeli nilam, ' +
+      'wajib isi "bukti" dengan kalimat yang disalin persis (maks. 20 kata); "potensial" = perusahaan yang membeli, mengolah, ' +
+      'atau mengekspor nilam; "lemah" = penjual, artikel, atau tidak jelas. ' +
       'HANYA JSON, tidak ada karakter lain.';
 
     // Tanpa hasil pencarian tidak ada dasar untuk menyebut pembeli
@@ -13607,37 +13584,32 @@ function initMonitoringCharts() {
         throw new Error('Gagal memproses respons AI. Coba lagi.');
       }
 
-      // Sanitize + re-sort
-      buyers = buyers
-        .filter(function(b) { return b && b.name; })
-        .map(function(b) {
-          return {
-            name : String(b.name || '').trim().slice(0, 100),
-            type : String(b.type || 'Other').trim(),
-            status: b.status,
-            jenis: b.jenis, harga: b.harga, volume: b.volume, jarak: b.jarak,
-            link : b.link,
-            bukti: b.bukti
-          };
-        })
-        .filter(sbmCekSumber)
-        .map(function(b) {
-          // Status ditentukan dari isi sumber, bukan dari klaim AI
-          b.status = /^mencari/i.test(b.status || '') && sbmCekBukti(b) ? 'cari' : 'potensial';
-          b.type   = sbmJenisSumber(b.link, b.type);
-          b.score  = sbmHitungSkor(b);
-          return b;
-        })
-        // Bila "bukti"-nya ternyata iklan jualan, itu penjual: buang
-        .filter(function(b) { return !b.bukti || !sbmIklanPenjual(b.bukti); })
-        // Unggahan media sosial tanpa bukti mencari tidak ditampilkan
-        .filter(function(b) { return b.status === 'cari' || !sbmIsSosmed(b.link); })
-        .sort(function(a, b) {
-          return (a.status === 'cari' ? 0 : 1) - (b.status === 'cari' ? 0 : 1) || b.score - a.score;
-        });
-
-      return buyers;
+      return sbmSusun(buyers);
     });
+  }
+
+  /* Semua hasil pencarian ditampilkan; penilaian AI hanya mengatur label, persentase, dan urutan */
+  function sbmSusun(nilai) {
+    var urut = { cari: 0, potensial: 1, lemah: 2 };
+    return (window._sbmResults || []).map(function(r, i) {
+      var n = (nilai || []).filter(function(x) { return x && parseInt(x.no) === i + 1; })[0] || {};
+      var b = {
+        name : String(n.name || '').trim(), link: r.url, bukti: n.bukti,
+        type : String(n.type || 'Lainnya').trim(),
+        jenis: n.jenis, harga: n.harga, volume: n.volume, jarak: n.jarak
+      };
+      // Nama harus tertulis di sumber; kalau tidak, pakai judul halamannya
+      if (!b.name || !sbmCekSumber(b)) b.name = r.title || sbmHost(r.url);
+      b.name = b.name.slice(0, 100);
+      var ai = String(n.status || r.status).toLowerCase();
+      if (r.penjual || (b.bukti && sbmIklanPenjual(b.bukti))) b.status = 'lemah';
+      else if (/^(mencari|cari)/.test(ai) && (n.status ? sbmCekBukti(b) : true)) b.status = 'cari';
+      else if (/^(potensial|mencari)/.test(ai)) b.status = 'potensial';
+      else b.status = 'lemah';
+      b.type  = sbmJenisSumber(b.link, b.type);
+      b.score = sbmHitungSkor(b);
+      return b;
+    }).sort(function(a, b) { return urut[a.status] - urut[b.status] || b.score - a.score; });
   }
 
   /* ── Open modal ───────────────────────────────────────── */
@@ -13692,7 +13664,11 @@ function initMonitoringCharts() {
     // Step 1: Tavily search → Step 2: Groq analysis → Render
     sbmTavilySearch(product)
       .then(function(searchContext) {
-        return sbmGroqAnalyze(product, searchContext);
+        return sbmGroqAnalyze(product, searchContext).catch(function(err) {
+          // AI gagal (mis. kuota habis): hasil pencarian tetap ditampilkan
+          console.warn('[SBM] Penilaian AI gagal:', err.message);
+          return sbmSusun([]);
+        });
       })
       .then(function(buyers) {
         var list    = document.getElementById('sbmBuyerList');
@@ -14089,7 +14065,37 @@ function initMonitoringCharts() {
     return text;
   }
 
-  function aiaAppendMsg(role, rawText) {
+  /* Jawaban AI muncul bertahap per kata; layar berhenti mengikuti saat awal jawaban sampai di atas */
+  function aiaKetik(messages, div, rawText, selesai) {
+    var bubble = div.querySelector('.aia-msg-bubble');
+    var kata = rawText.match(/\s*\S+/g) || [rawText];
+    var i = 0, ikuti = true;
+    var berhenti = function () { ikuti = false; };
+    messages.addEventListener('wheel', berhenti, { passive: true });
+    messages.addEventListener('touchmove', berhenti, { passive: true });
+    messages.style.scrollBehavior = 'auto';
+    var timer = setInterval(function () {
+      if (div.isConnected) {
+        i = Math.min(kata.length, i + 2);
+        var teks = kata.slice(0, i).join('');
+        if ((teks.split('**').length - 1) % 2) teks += '**';
+        bubble.innerHTML = aiaFormatAIText(teks);
+        if (ikuti) {
+          var awal = div.getBoundingClientRect().top - messages.getBoundingClientRect().top + messages.scrollTop - 12;
+          messages.scrollTop = Math.min(messages.scrollHeight - messages.clientHeight, awal);
+        }
+      }
+      if (i >= kata.length || !div.isConnected) {
+        clearInterval(timer);
+        messages.removeEventListener('wheel', berhenti);
+        messages.removeEventListener('touchmove', berhenti);
+        messages.style.scrollBehavior = '';
+        if (selesai) selesai();
+      }
+    }, 60);
+  }
+
+  function aiaAppendMsg(role, rawText, selesai) {
     var messages = document.getElementById('aiaMessages');
     var typing   = document.getElementById('aiaTyping');
 
@@ -14097,7 +14103,7 @@ function initMonitoringCharts() {
     div.className = 'aia-msg ' + role;
 
     var avatarIcon = role === 'ai' ? 'fas fa-robot' : 'fas fa-user';
-    var bubbleContent = role === 'ai' ? aiaFormatAIText(rawText) : rawText.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    var bubbleContent = role === 'ai' ? '' : rawText.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 
     div.innerHTML =
       '<div class="aia-msg-avatar"><i class="' + avatarIcon + '"></i></div>' +
@@ -14109,6 +14115,7 @@ function initMonitoringCharts() {
     // Insert before typing indicator
     messages.insertBefore(div, typing);
     messages.scrollTop = messages.scrollHeight;
+    if (role === 'ai') aiaKetik(messages, div, rawText, selesai);
     return div;
   }
 
@@ -14155,10 +14162,12 @@ function initMonitoringCharts() {
       messages,
       function (aiText) {
         aiaShowTyping(false);
-        aiaAppendMsg('ai', aiText);
         aiaHistory.push({ role: 'assistant', content: aiText });
-        aiaSetInputEnabled(true);
-        document.getElementById('aiaInput').focus();
+        // Kolom ketik aktif lagi setelah jawaban selesai tampil
+        aiaAppendMsg('ai', aiText, function () {
+          aiaSetInputEnabled(true);
+          document.getElementById('aiaInput').focus({ preventScroll: true });
+        });
       },
       function (errMsg) {
         aiaShowTyping(false);
@@ -14172,9 +14181,9 @@ function initMonitoringCharts() {
         }
         aiaAppendMsg('ai',
           '**Maaf, terjadi kesalahan:**\n' + friendlyMsg + '\n\n' +
-          'Silakan coba lagi atau gunakan menu navigasi untuk mengakses fitur lain NILAMORA.'
+          'Silakan coba lagi atau gunakan menu navigasi untuk mengakses fitur lain NILAMORA.',
+          function () { aiaSetInputEnabled(true); }
         );
-        aiaSetInputEnabled(true);
       }
     );
   }
