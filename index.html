@@ -8435,7 +8435,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
         <div class="sbm-footer-note">
           <i class="fas fa-circle-info"></i>
-          <span>Daftar ini dihasilkan AI berdasarkan data produk Anda + pencarian web real-time (Tavily + Groq). Hanya nama yang tertulis di sumbernya yang ditampilkan, tetapi itu belum menjamin mereka membeli atau tepercaya. Buka setiap tautan sebelum melakukan kontak, terutama sumber media sosial, dan jangan membayar apa pun di muka. Beberapa link mungkin memerlukan akun untuk diakses penuh.</span>
+          <span>Daftar ini dihasilkan AI berdasarkan data produk Anda + pencarian web real-time (Tavily + Groq). Hanya halaman yang tertulis mencari atau membutuhkan nilam dan memuat kontak yang ditampilkan. Iklan bisa sudah lama, jadi cek tanggalnya. Buka setiap tautan sebelum melakukan kontak, terutama sumber media sosial, dan jangan membayar apa pun di muka. Beberapa link mungkin memerlukan akun untuk diakses penuh.</span>
         </div>
       </div>
 
@@ -13319,17 +13319,38 @@ function initMonitoringCharts() {
   var SBM_SOSMED = ['x.com', 'twitter.com', 'facebook.com', 'instagram.com', 'tiktok.com', 'linkedin.com', 'kaskus.co.id', 'youtube.com'];
 
   function sbmBuildQueries(product) {
-    var mutu = String(product.jenis).indexOf('PA ') === 0 ? ' kadar patchouli alcohol' : '';
     return [
-      // Perusahaan: eksportir, penyuling, industri
-      { query: 'PT CV eksportir penyuling pengepul minyak nilam Indonesia membeli dari petani' + mutu },
-      // Importir dan industri luar negeri
-      { query: 'patchouli oil importer buyer company sourcing from Indonesia' },
-      // Iklan permintaan beli (marketplace, forum, direktori)
-      { query: 'dicari minyak nilam, mau beli minyak nilam, butuh supplier minyak nilam' },
-      // Media sosial
-      { query: 'cari beli minyak nilam pengepul', domains: SBM_SOSMED }
+      { query: 'dicari minyak nilam, siap membeli, hubungi WhatsApp' },
+      { query: 'kami membutuhkan minyak nilam, menerima pasokan petani dan penyuling, kontak kami' },
+      { query: 'wanted patchouli oil, looking for supplier from Indonesia, contact us' },
+      { query: 'dicari minyak nilam butuh segera', domains: SBM_SOSMED }
     ];
+  }
+
+  /* ── Saring halaman: harus tertulis mencari/membutuhkan nilam DAN ada kontak ── */
+  var SBM_BUKAN = /(^|\.)(ajaib\.co\.id|detik\.com|kompas\.com|tribunnews\.com|kontan\.co\.id|bisnis\.com|antaranews\.com|wikipedia\.org|researchgate\.net|tokopedia\.com|shopee\.co\.id|lazada\.co\.id|bukalapak\.com)$|\.(ac|go)\.id$/;
+  var SBM_ARTIKEL = /\/(berita|news|artikel|article|belajar|saham|journal|jurnal)\//i;
+  var SBM_MENCARI = /(dicari|mencari|cari|membutuhkan|dibutuhkan|butuh|menerima|terima(?! kasih)|menampung|penampung|membeli|siap beli|mau beli|beli|looking for|wanted|we buy|buying|seeking|sourcing)[^.!?\n]{0,60}(nilam|patchouli)|(nilam|patchouli)[^.!?\n]{0,40}(dicari|dibutuhkan|wanted)/i;
+  var SBM_KONTAK = /wa\.me|whats ?app|\bwa\b|telp|telepon|hubungi|kontak kami|contact (us|me|person|support)|[\w.+-]+@[\w-]+\.[a-z]{2,}|(\+62|\b08)\d[\d\s.-]{7,}/i;
+
+  function sbmHost(url) {
+    try { return new URL(url).hostname.replace(/^www\./, ''); } catch (_) { return ''; }
+  }
+
+  function sbmIsSosmed(url) {
+    var host = sbmHost(url);
+    return SBM_SOSMED.some(function(d) { return host === d || host.slice(-d.length - 1) === '.' + d; });
+  }
+
+  function sbmSaring(r) {
+    if (SBM_BUKAN.test(sbmHost(r.url)) || SBM_ARTIKEL.test(r.url)) return null;
+    var teks = (r.title || '') + '\n' + (r.content || '') + '\n' + (r.raw_content || '');
+    var cocok = SBM_MENCARI.exec(teks);
+    if (!cocok) return null;
+    // Di media sosial, kontaknya lewat pesan ke akun pengunggah
+    if (!sbmIsSosmed(r.url) && !SBM_KONTAK.test(teks)) return null;
+    return { url: r.url, title: r.title || '', content: teks,
+             kutipan: teks.slice(Math.max(0, cocok.index - 150), cocok.index + 250).replace(/\s+/g, ' ') };
   }
 
   /* ── Single Tavily request (no domain filter = wider results) ── */
@@ -13340,7 +13361,7 @@ function initMonitoringCharts() {
         'Content-Type': 'application/json',
         'apikey'      : window.NILAMORA_AI.key
       },
-      body: JSON.stringify({ action: 'search', query: q.query, domains: q.domains })
+      body: JSON.stringify({ action: 'search', query: q.query, domains: q.domains, raw: true })
     })
     .then(function(res) {
       if (!res.ok) return res.json().then(function(e) {
@@ -13371,13 +13392,16 @@ function initMonitoringCharts() {
         for (var i = 0; i < 10; i++) {
           results.forEach(function(list) {
             var r = list && list[i];
-            if (r && r.url && !seen[r.url] && merged.length < 24) { seen[r.url] = true; merged.push(r); }
+            if (!r || !r.url || seen[r.url] || merged.length >= 16) return;
+            seen[r.url] = true;
+            var lolos = sbmSaring(r);
+            if (lolos) merged.push(lolos);
           });
         }
         var summary = merged.map(function(r, i) {
           return (i + 1) + '. ' + (r.title || '') +
             '\n   URL: ' + r.url +
-            '\n   ' + (r.content || '').slice(0, 300);
+            '\n   ' + r.kutipan;
         }).join('\n\n');
         window._sbmResults = merged;
         return summary;
@@ -13399,11 +13423,8 @@ function initMonitoringCharts() {
   }
 
   function sbmJenisSumber(url, type) {
-    var host = '';
-    try { host = new URL(url).hostname.replace(/^www\./, ''); } catch (_) {}
-    var sosmed = SBM_SOSMED.some(function(d) { return host === d || host.slice(-d.length - 1) === '.' + d; });
-    if (!sosmed) return type;
-    return host.indexOf('linkedin.com') !== -1 ? 'LinkedIn' : 'Media Sosial (cek dulu)';
+    if (!sbmIsSosmed(url)) return type;
+    return sbmHost(url).indexOf('linkedin.com') !== -1 ? 'LinkedIn' : 'Media Sosial (cek dulu)';
   }
 
   /* ── Step 2: Groq Analysis (model fallback + robust JSON parse) ── */
@@ -13440,9 +13461,8 @@ function initMonitoringCharts() {
       '  }\n' +
       ']\n\n' +
       'PANDUAN SCORE: 80–100=sangat cocok, 60–79=cukup cocok, 40–59=perlu negosiasi, <40 jangan dimasukkan.\n' +
-      'YANG TERMASUK CALON PEMBELI: eksportir, pedagang, pengepul, penyuling, koperasi, importir, dan industri parfum/kosmetik yang memakai atau memperdagangkan minyak nilam ' +
-      '(eksportir yang menjual nilam juga membeli pasokan dari petani), serta akun atau unggahan media sosial yang terang-terangan mencari atau membeli nilam. ' +
-      'BUKAN calon pembeli: artikel berita, jurnal, laporan pasar, instansi tanpa kegiatan membeli, dan petani/penjual perorangan yang hanya menawarkan barang. ' +
+      'YANG TERMASUK CALON PEMBELI: hanya pihak yang di kutipannya terang-terangan MENCARI, MEMBUTUHKAN, MENERIMA, atau MEMBELI minyak/daun nilam (atau patchouli). ' +
+      'BUKAN calon pembeli: penjual atau eksportir yang hanya menawarkan barang, artikel berita atau saham, jurnal, dan laporan pasar. Jika ragu, jangan dimasukkan. ' +
       'ATURAN: Hanya nama yang TERTULIS di hasil pencarian di atas. Jangan menambah dari pengetahuan sendiri. Jangan sertakan nomor telepon atau alamat rumah. ' +
       'Link WAJIB disalin persis dari URL hasil yang memuat nama tersebut. ' +
       'Urutkan score tertinggi dulu. ' +
