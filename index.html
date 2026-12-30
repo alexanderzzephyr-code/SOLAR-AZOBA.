@@ -13328,9 +13328,19 @@ function initMonitoringCharts() {
   }
 
   /* ── Saring halaman: harus tertulis mencari/membutuhkan nilam DAN ada kontak ── */
-  var SBM_BUKAN = /(^|\.)(ajaib\.co\.id|detik\.com|kompas\.com|tribunnews\.com|kontan\.co\.id|bisnis\.com|antaranews\.com|wikipedia\.org|researchgate\.net|tokopedia\.com|shopee\.co\.id|lazada\.co\.id|bukalapak\.com)$|\.(ac|go)\.id$/;
+  var SBM_BUKAN = /(^|\.)(ajaib\.co\.id|detik\.com|kompas\.com|tribunnews\.com|kontan\.co\.id|bisnis\.com|antaranews\.com|wikipedia\.org|researchgate\.net|tokopedia\.com|shopee\.co\.id|lazada\.co\.id|bukalapak\.com|indonetwork\.co\.id|indotrading\.com|alibaba\.com|made-in-china\.com|olx\.co\.id|jualo\.com)$|\.(ac|go)\.id$/;
   var SBM_ARTIKEL = /\/(berita|news|artikel|article|belajar|saham|journal|jurnal)\//i;
-  var SBM_MENCARI = /(dicari|mencari|cari|membutuhkan|dibutuhkan|butuh|menerima|terima(?! kasih)|menampung|penampung|membeli|siap beli|mau beli|beli|looking for|wanted|we buy|buying|seeking|sourcing)[^.!?\n]{0,60}(nilam|patchouli)|(nilam|patchouli)[^.!?\n]{0,40}(dicari|dibutuhkan|wanted)/i;
+  var SBM_MENCARI = /\b(dicari|mencari|membutuhkan|dibutuhkan|butuh|menampung|siap (me(m)?)?beli|mau (mem)?beli|ingin membeli|menerima (pasokan|setoran|kiriman|minyak|daun|penjualan|hasil)|looking for|wanted|we buy|want to buy|buying request)\b[^.!?\n]{0,60}\b(nilam|patchouli)\b|\b(nilam|patchouli)\b[^.!?\n]{0,30}\b(dicari|dibutuhkan|wanted)\b/gi;
+
+  /* Kalimat "Anda mencari nilam?" adalah iklan penjual, bukan pembeli */
+  function sbmFrasaCari(teks) {
+    var re = new RegExp(SBM_MENCARI.source, 'gi'), m;
+    while ((m = re.exec(teks))) {
+      var sebelum = teks.slice(Math.max(0, m.index - 30), m.index) + m[0];
+      if (!/\b(anda|kamu|you|you're)\b/i.test(sebelum)) return m.index;
+    }
+    return -1;
+  }
   var SBM_KONTAK = /wa\.me|whats ?app|\bwa\b|telp|telepon|hubungi|kontak kami|contact (us|me|person|support)|[\w.+-]+@[\w-]+\.[a-z]{2,}|(\+62|\b08)\d[\d\s.-]{7,}/i;
 
   function sbmHost(url) {
@@ -13345,12 +13355,14 @@ function initMonitoringCharts() {
   function sbmSaring(r) {
     if (SBM_BUKAN.test(sbmHost(r.url)) || SBM_ARTIKEL.test(r.url)) return null;
     var teks = (r.title || '') + '\n' + (r.content || '') + '\n' + (r.raw_content || '');
-    var cocok = SBM_MENCARI.exec(teks);
-    if (!cocok) return null;
+    var posisi = sbmFrasaCari(teks);
+    if (posisi < 0) return null;
+    // Judul "Jual ..." berarti halaman penjual
+    if (/^\s*(jual|dijual)\b/i.test(r.title || '')) return null;
     // Di media sosial, kontaknya lewat pesan ke akun pengunggah
     if (!sbmIsSosmed(r.url) && !SBM_KONTAK.test(teks)) return null;
     return { url: r.url, title: r.title || '', content: teks,
-             kutipan: teks.slice(Math.max(0, cocok.index - 150), cocok.index + 250).replace(/\s+/g, ' ') };
+             kutipan: teks.slice(Math.max(0, posisi - 150), posisi + 250).replace(/\s+/g, ' ') };
   }
 
   /* ── Single Tavily request (no domain filter = wider results) ── */
@@ -13422,6 +13434,13 @@ function initMonitoringCharts() {
     return kata.every(function(k) { return teks.indexOf(k) !== -1; }) || polos.indexOf(kata.join('')) !== -1;
   }
 
+  function sbmCekBukti(buyer) {
+    var rapi = function(v) { return String(v || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); };
+    var src = (window._sbmResults || []).filter(function(r) { return r.url === buyer.link; })[0];
+    var bukti = String(buyer.bukti || '');
+    return !!src && sbmFrasaCari(bukti) >= 0 && rapi(src.content).indexOf(rapi(bukti)) !== -1;
+  }
+
   function sbmJenisSumber(url, type) {
     if (!sbmIsSosmed(url)) return type;
     return sbmHost(url).indexOf('linkedin.com') !== -1 ? 'LinkedIn' : 'Media Sosial (cek dulu)';
@@ -13457,7 +13476,8 @@ function initMonitoringCharts() {
       '    "name": "Nama Perusahaan",\n' +
       '    "type": "LinkedIn | B2B Marketplace | Export Company | Industri Parfum & Kosmetik | Koperasi | Importir | Media Sosial",\n' +
       '    "score": 85,\n' +
-      '    "link": "https://url-dari-hasil-pencarian"\n' +
+      '    "link": "https://url-dari-hasil-pencarian",\n' +
+      '    "bukti": "salin persis kalimat dari hasil pencarian yang menunjukkan pihak ini mencari/membeli nilam"\n' +
       '  }\n' +
       ']\n\n' +
       'PANDUAN SCORE: 80–100=sangat cocok, 60–79=cukup cocok, 40–59=perlu negosiasi, <40 jangan dimasukkan.\n' +
@@ -13512,16 +13532,29 @@ function initMonitoringCharts() {
       var rawText = choices[0].message.content || '';
 
       // Robust JSON extraction - handles markdown fences + extra prose
-      var cleaned = rawText.trim()
+      var cleaned = rawText.replace(/<think>[\s\S]*?<\/think>/gi, '').trim()
         .replace(/^```json\s*/i, '').replace(/^```\s*/, '').replace(/```[\s\S]*$/, '').trim();
 
       var buyers;
       try { buyers = JSON.parse(cleaned); } catch(_) {
-        var m = rawText.match(/\[[\s\S]*\]/);
+        var m = cleaned.match(/\[[\s\S]*\]/);
         if (m) { try { buyers = JSON.parse(m[0]); } catch(__) {} }
+        if (!buyers) {
+          // Jawaban terpotong: ambil objek yang masih utuh
+          var utuh = [];
+          (cleaned.match(/\{[^{}]*\}/g) || []).forEach(function(o) { try { utuh.push(JSON.parse(o)); } catch(___) {} });
+          if (utuh.length) buyers = utuh;
+        }
       }
 
-      if (!Array.isArray(buyers)) throw new Error('Gagal memproses respons AI. Coba lagi.');
+      if (!Array.isArray(buyers)) {
+        // Coba sekali lagi dengan model berikutnya sebelum menampilkan gagal
+        if (_groqModelIdx < GROQ_MODELS.length - 1) {
+          _groqModelIdx++;
+          return sbmGroqAnalyze(product, searchContext);
+        }
+        throw new Error('Gagal memproses respons AI. Coba lagi.');
+      }
 
       // Sanitize + re-sort
       buyers = buyers
@@ -13531,10 +13564,12 @@ function initMonitoringCharts() {
             name : String(b.name || '').trim().slice(0, 100),
             type : String(b.type || 'Other').trim(),
             score: Math.min(100, Math.max(0, parseInt(b.score) || 50)),
-            link : b.link
+            link : b.link,
+            bukti: b.bukti
           };
         })
         .filter(sbmCekSumber)
+        .filter(sbmCekBukti)
         .map(function(b) { b.type = sbmJenisSumber(b.link, b.type); return b; })
         .sort(function(a, b) { return b.score - a.score; });
 
@@ -13589,6 +13624,7 @@ function initMonitoringCharts() {
     }
 
     sbmShow('sbmLoading');
+    _groqModelIdx = 0;
 
     // Step 1: Tavily search → Step 2: Groq analysis → Render
     sbmTavilySearch(product)
